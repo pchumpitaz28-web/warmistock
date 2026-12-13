@@ -1,0 +1,17 @@
+{
+  "name": "WarmiStock · Acrílicos y Metales",
+  "short_name": "WarmiStock",
+  "description": "Inventario, pedidos, despacho y control de carga de Acrílicos y Metales S.A.C.",
+  "lang": "es-PE",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#14213d",
+  "theme_color": "#14213d",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

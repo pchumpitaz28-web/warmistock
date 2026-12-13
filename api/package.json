@@ -1,0 +1,13 @@
+{
+  "name": "warmistock-api",
+  "version": "1.0.0",
+  "description": "Servicio API de WarmiStock: reportes, alertas de stock y métricas",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/server.js",
+    "alertas": "node src/alertas.js",
+    "test": "node --test test/api.test.js"
+  }
+}

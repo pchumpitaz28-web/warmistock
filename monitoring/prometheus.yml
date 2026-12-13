@@ -1,0 +1,9 @@
+global:
+  scrape_interval: 15s
+scrape_configs:
+  - job_name: warmistock-api
+    metrics_path: /metrics
+    authorization:
+      credentials: cambia-este-token
+    static_configs:
+      - targets: ["api:3000"]
