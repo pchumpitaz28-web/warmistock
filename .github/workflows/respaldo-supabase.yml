@@ -1,0 +1,71 @@
+# Respaldo diario GRATIS de la base de datos de Supabase (el plan gratuito no incluye copias de seguridad).
+# Cada día a las 3:00 a. m. (hora de Lima) hace una copia, la cifra con AES-256 y la guarda 30 días
+# como "artifact" de GitHub. Nadie puede leerla sin la frase secreta BACKUP_PASSPHRASE.
+#
+# Configuración (una sola vez), en GitHub → Settings → Secrets and variables → Actions → New repository secret:
+#   SUPABASE_DB_URL     Supabase → Connect → "Session pooler" (URI). Reemplaza [YOUR-PASSWORD] por la contraseña de la base de datos.
+#   BACKUP_PASSPHRASE   Una frase larga que solo conozca el administrador. Sin ella no se puede restaurar.
+name: Respaldo diario de Supabase
+
+on:
+  schedule:
+    - cron: "0 8 * * *"        # 08:00 UTC = 03:00 en Lima
+  workflow_dispatch: {}         # también se puede ejecutar a mano (Actions → Run workflow)
+
+permissions:
+  contents: read
+
+jobs:
+  respaldo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Verificar que los secretos estén configurados
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ] || [ -z "$BACKUP_PASSPHRASE" ]; then
+            echo "::error::Faltan los secretos SUPABASE_DB_URL y/o BACKUP_PASSPHRASE (ver comentario al inicio del archivo)."
+            exit 1
+          fi
+
+      - name: Instalar cliente de PostgreSQL 17
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -qq postgresql-client-17
+
+      - name: Copiar la base de datos
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          set -euo pipefail
+          FECHA=$(TZ=America/Lima date +%Y-%m-%d)
+          echo "FECHA=$FECHA" >> "$GITHUB_ENV"
+          # Datos de la aplicación (public) y cuentas de usuario (auth). Las fotos de Storage no se incluyen.
+          /usr/lib/postgresql/17/bin/pg_dump "$SUPABASE_DB_URL" \
+            --schema=public --schema=auth --no-owner --no-privileges \
+            --format=custom --file="warmistock_$FECHA.dump"
+          ls -lh "warmistock_$FECHA.dump"
+
+      - name: Cifrar la copia (AES-256)
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$BACKUP_PASSPHRASE" \
+              --symmetric --cipher-algo AES256 -o "warmistock_$FECHA.dump.gpg" "warmistock_$FECHA.dump"
+          rm -f "warmistock_$FECHA.dump"                    # no se guarda nada sin cifrar
+          sha256sum "warmistock_$FECHA.dump.gpg" > "warmistock_$FECHA.sha256"
+
+      - name: Guardar 30 días en GitHub
+        uses: actions/upload-artifact@v4
+        with:
+          name: respaldo-warmistock-${{ env.FECHA }}
+          path: |
+            warmistock_${{ env.FECHA }}.dump.gpg
+            warmistock_${{ env.FECHA }}.sha256
+          retention-days: 30
+          if-no-files-found: error
