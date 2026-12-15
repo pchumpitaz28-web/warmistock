@@ -1,0 +1,117 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  WarmiStock en modo gratuito - una sola funcion Lambda con URL publica HTTPS (web + api).
+  No usa S3, Fargate, EC2, balanceador ni Secrets Manager.
+
+Parameters:
+  AlertEmail:
+    Type: String
+    Default: ""
+    Description: Correo que recibe un aviso si la cuenta empieza a consumir credito (vacio = sin aviso)
+    AllowedPattern: "([^@\\s]+@[^@\\s]+\\.[^@\\s]+)?"
+  SupabaseUrl:
+    Type: String
+    Default: https://uuarhjikqapahlwvcqmv.supabase.co
+  SupabaseAnonKey:
+    Type: String
+    Description: Clave publica (publishable). Nunca la clave secreta
+    Default: sb_publishable_emoLbbFTv7Agt7C-gHv6mA_HEw6VGpr
+    AllowedPattern: "sb_publishable_.+"
+
+Conditions:
+  ConAviso: !Not [!Equals [!Ref AlertEmail, ""]]
+
+Resources:
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: /aws/lambda/warmistock
+      RetentionInDays: 7
+
+  # Minimo privilegio: la funcion solo puede escribir sus propios registros.
+  FunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: sts:AssumeRole }
+      Policies:
+        - PolicyName: escribir-registros
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt LogGroup.Arn
+
+  Function:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: warmistock
+      Description: Web y API de WarmiStock
+      Runtime: nodejs24.x
+      Architectures: [arm64]
+      Handler: index.handler
+      MemorySize: 256
+      Timeout: 15
+      Role: !GetAtt FunctionRole.Arn
+      LoggingConfig: { LogGroup: !Ref LogGroup }
+      Environment:
+        Variables:
+          SUPABASE_URL: !Ref SupabaseUrl
+          SUPABASE_ANON_KEY: !Ref SupabaseAnonKey
+          APP_VERSION: lambda
+      Code:
+        # Codigo provisional: deploy.sh sube el definitivo directamente a Lambda, sin pasar por S3.
+        ZipFile: |
+          exports.handler = async () => ({ statusCode: 503, body: 'WarmiStock se esta instalando' });
+
+  FunctionUrl:
+    Type: AWS::Lambda::Url
+    Properties:
+      TargetFunctionArn: !Ref Function
+      AuthType: NONE
+
+  # La pagina es publica (igual que en GitHub Pages); los datos los protege Supabase con usuarios y RLS.
+  UrlPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Function
+      Action: lambda:InvokeFunctionUrl
+      Principal: "*"
+      FunctionUrlAuthType: NONE
+
+  UrlInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Function
+      Action: lambda:InvokeFunction
+      Principal: "*"
+      InvokedViaFunctionUrl: true
+
+  # Avisa si el consumo real (sin descontar creditos) supera 1 centavo de dolar en el mes.
+  CostAlert:
+    Type: AWS::Budgets::Budget
+    Condition: ConAviso
+    Properties:
+      Budget:
+        BudgetName: warmistock-gasto-cero
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: { Amount: 1, Unit: USD }
+        CostTypes: { IncludeCredit: false, IncludeRefund: false }
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 1            # 1 % de 1 USD = 0.01 USD
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - { SubscriptionType: EMAIL, Address: !Ref AlertEmail }
+
+Outputs:
+  AppUrl:
+    Value: !GetAtt FunctionUrl.FunctionUrl

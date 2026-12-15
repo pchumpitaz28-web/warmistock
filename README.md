@@ -35,6 +35,7 @@ GitHub Actions: pruebas ─► build + escaneo Trivy ─► ECR ─► CloudForm
 | `api/` | Servicio API (reportes, métricas, tarea de alertas) con 12 pruebas (`npm test`) |
 | `docker/web`, `docker/api`, `docker/backup` | Dockerfiles, configuración de Nginx y scripts de respaldo y restauración |
 | `docker-compose.yml` | Arquitectura multicontenedor local, con perfiles `jobs` y `monitoring` |
+| `lambda/` | Despliegue gratuito en AWS Lambda: función, plantilla, script y 9 pruebas |
 | `infra/ecr.yaml`, `infra/stack.yaml` | Infraestructura como código (CloudFormation) |
 | `.github/workflows/ci-cd.yml` | Pipeline CI/CD |
 | `tests/` | Pruebas de seguridad SQL que se ejecutan en CI |
@@ -55,7 +56,21 @@ docker compose --profile jobs run --rm alertas
 docker compose --profile monitoring up -d   # Prometheus en http://localhost:9090
 ```
 
-## 3. Desplegar en AWS
+## 3. Desplegar en AWS gratis (Lambda)
+Una sola función Lambda sirve la web y la API con HTTPS. No usa S3, Fargate, EC2 ni balanceador, y cabe en el cupo mensual gratuito de Lambda (1 millón de solicitudes y 400 000 GB-segundos).
+
+1. Entra a la consola de AWS y abre **CloudShell** en la región **us-east-1**.
+2. Ejecuta:
+   ```bash
+   git clone https://github.com/pchumpitaz28-web/warmistock.git && cd warmistock
+   bash lambda/deploy.sh
+   ```
+3. Escribe el correo que recibirá el aviso si el consumo del mes supera 0,01 USD. Al final se muestra la dirección de la aplicación.
+
+Para actualizar, ejecuta `git pull` y otra vez `bash lambda/deploy.sh`. Para eliminar todo: `bash lambda/deploy.sh borrar`.
+Las tareas `alertas` y `backup` no se incluyen en este modo; el respaldo sigue en GitHub Actions.
+
+## 4. Desplegar en AWS con contenedores (con costo)
 1. Crea los repositorios de imágenes: `aws cloudformation deploy --stack-name warmistock-ecr --template-file infra/ecr.yaml`.
 2. Crea un secreto en Secrets Manager con un JSON que tenga las claves `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL`, `ALERT_WEBHOOK_URL` y `METRICS_TOKEN`.
 3. En GitHub, ve a **Settings → Secrets and variables → Actions** y configura:
@@ -64,7 +79,7 @@ docker compose --profile monitoring up -d   # Prometheus en http://localhost:909
 4. Haz push a `main`. El pipeline prueba, construye, escanea, publica y despliega. Al final imprime la URL del balanceador.
 5. Confirma la suscripción al correo de alarmas que te envía SNS.
 
-## 4. Pruebas y evidencias
+## 5. Pruebas y evidencias
 ```bash
 cd api && npm test                                   # 12 pruebas del servicio API
 psql ... -f tests/auth_stub.sql -f supabase_schema.sql -f tests/security_tests.sql   # 17 pruebas de seguridad (P1–P17)
@@ -72,7 +87,7 @@ python3 loadtest/carga.py --url http://<alb>/health --usuarios 50 --segundos 300
 ```
 Mientras corre la prueba de carga, revisa en el dashboard `warmistock` de CloudWatch cómo aumentan las tareas.
 
-## 5. Respaldo y recuperación
+## 6. Respaldo y recuperación
 - **Respaldo:** se ejecuta todos los días a las 02:00 (hora de Lima) con `pg_dump` en formato custom más una suma SHA-256. Se guarda en S3 cifrado durante 35 días. Si en 24 horas no se registra un respaldo exitoso, se dispara una alarma.
 - **Restauración de prueba:** `restore.sh <archivo.dump>` con `TARGET_DATABASE_URL` apuntando a una base de datos de pruebas. Primero verifica la suma SHA-256.
 - **Limitación:** el respaldo incluye el esquema `public`. Los usuarios de `auth` deben existir en el destino; para una recuperación completa se recomienda el plan Pro de Supabase con PITR.

@@ -1,0 +1,4 @@
+# Los scripts de los contenedores deben conservar saltos de linea LF, tambien en Windows.
+*.sh text eol=lf
+Dockerfile text eol=lf
+*.conf text eol=lf

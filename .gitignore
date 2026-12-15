@@ -3,3 +3,5 @@ node_modules/
 __pycache__/
 *.dump
 loadtest/*.csv
+lambda/dist/
+lambda/warmistock.zip
